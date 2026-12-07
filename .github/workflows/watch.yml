@@ -20,9 +20,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: |
-          pip install playwright requests
-          playwright install chromium --with-deps
+        run: pip install playwright requests
 
       - name: Check for new campaigns
         env:
