@@ -1,0 +1,37 @@
+name: Lorealistar Watcher
+
+on:
+  schedule:
+    - cron: "*/5 7-21 * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install playwright requests
+          playwright install chromium --with-deps
+
+      - name: Check for new campaigns
+        env:
+          LOREAL_EMAIL: ${{ secrets.LOREAL_EMAIL }}
+          LOREAL_PASSWORD: ${{ secrets.LOREAL_PASSWORD }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python watcher.py
+
+      - name: Save updated seen_campaigns.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_campaigns.json
+          git diff --staged --quiet || (git commit -m "Update seen campaigns" && git push)
