@@ -1,114 +1,194 @@
 import json
 import os
 import random
-import sys
 import time
 import requests
 from playwright.sync_api import sync_playwright
 
-CAMPAIGNS_URL = "https://de.lorealistar.com/b2b-brand-campaign/B2B_Brand_Campaign__c/Default"
-CARD_SELECTOR = ".card-heading"
-STATE_FILE = "seen_campaigns.json"
-MAX_RUNTIME_SECONDS = 200  # Runs for ~4m so it finishes before the next 5-min trigger
+LOREAL_URL = "https://de.lorealistar.com/b2b-brand-campaign/B2B_Brand_Campaign__c/Default"
+LOREAL_SELECTOR = ".card-heading"
+LOREAL_STATE_FILE = "seen_campaigns.json"
 
-EMAIL = os.environ["LOREAL_EMAIL"]
-PASSWORD = os.environ["LOREAL_PASSWORD"]
+SKEEPERS_URL = "https://creator.im.skeepers.io/campaigns/search"
+SKEEPERS_STATE_FILE = "seen_skeepers.json"
+
+MAX_RUNTIME_SECONDS = 200
+
+LOREAL_EMAIL = os.environ["LOREAL_EMAIL"]
+LOREAL_PASSWORD = os.environ["LOREAL_PASSWORD"]
+SKEEPERS_EMAIL = os.environ["SKEEPERS_EMAIL"]
+SKEEPERS_PASSWORD = os.environ["SKEEPERS_PASSWORD"]
 NTFY_TOPIC = os.environ["NTFY_TOPIC"]
 
 
-def notify(message: str):
+def notify(title: str, message: str, click_url: str):
     requests.post(
         f"https://ntfy.sh/{NTFY_TOPIC}",
         data=message.encode("utf-8"),
         headers={
-            "Title": "New Lorealistar Campaign!",
+            "Title": title,
             "Priority": "high",
-            "Click": CAMPAIGNS_URL,
+            "Click": click_url,
         },
         timeout=10,
     )
 
 
-def load_seen() -> set:
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
+def load_seen(filepath: str) -> set:
+    if os.path.exists(filepath):
+        with open(filepath, "r", encoding="utf-8") as f:
             return set(json.load(f))
     return set()
 
 
-def save_seen(seen: set):
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
+def save_seen(filepath: str, seen: set):
+    with open(filepath, "w", encoding="utf-8") as f:
         json.dump(sorted(seen), f, ensure_ascii=False, indent=2)
 
 
 def dismiss_cookies(page):
-    accept_btn = page.locator("#onetrust-accept-btn-handler")
-    if accept_btn.is_visible():
-        accept_btn.click()
-        page.wait_for_timeout(800)
-    elif page.locator("#onetrust-consent-sdk").is_visible():
+    for selector in [
+        "#onetrust-accept-btn-handler",
+        "#didomi-notice-agree-button",
+        'button:has-text("Alle akzeptieren")',
+        'button:has-text("Akzeptieren")',
+    ]:
+        btn = page.locator(selector).first
+        if btn.is_visible():
+            btn.click()
+            page.wait_for_timeout(600)
+            break
+
+    if page.locator("#onetrust-consent-sdk").is_visible():
         page.evaluate("document.getElementById('onetrust-consent-sdk')?.remove()")
 
 
-def login_if_needed(page):
+def check_loreal(page, seen: set, check_num: int) -> set:
+    page.goto(LOREAL_URL, wait_until="domcontentloaded")
+    page.wait_for_timeout(2000)
     dismiss_cookies(page)
+
     pwd_input = page.locator('input[type="password"]')
     if pwd_input.is_visible():
-        print("Signing in...")
+        print(f"[Check {check_num}] Signing into L'Oréalistar...")
         email_input = pwd_input.locator("xpath=preceding::input[1]")
-        email_input.fill(EMAIL)
-        pwd_input.fill(PASSWORD)
+        email_input.fill(LOREAL_EMAIL)
+        pwd_input.fill(LOREAL_PASSWORD)
         dismiss_cookies(page)
         page.locator("button").filter(has_text="LOGIN").last.click()
         try:
             pwd_input.wait_for(state="detached", timeout=20000)
         except Exception:
-            page.wait_for_timeout(8000)
-        page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
+            page.wait_for_timeout(6000)
+        page.goto(LOREAL_URL, wait_until="domcontentloaded")
+
+    page.wait_for_selector(LOREAL_SELECTOR, timeout=20000)
+    page.mouse.wheel(0, 2500)
+    page.wait_for_timeout(1200)
+
+    titles = page.locator(LOREAL_SELECTOR).all_inner_texts()
+    current = {t.strip() for t in titles if t.strip()}
+
+    if not current:
+        print(f"[Check {check_num}] L'Oréalistar: 0 campaigns found.")
+        return seen
+
+    new_campaigns = current - seen
+    if new_campaigns:
+        for name in sorted(new_campaigns):
+            print(f"[Check {check_num}] NEW L'Oréalistar: {name}")
+            notify("New Lorealistar Campaign!", name, LOREAL_URL)
+        seen |= current
+        save_seen(LOREAL_STATE_FILE, seen)
+    else:
+        print(f"[Check {check_num}] L'Oréalistar: no new ({len(current)} active).")
+
+    return seen
+
+
+def check_skeepers(page, seen: set, check_num: int) -> set:
+    page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+    page.wait_for_timeout(2000)
+    dismiss_cookies(page)
+
+    pwd_input = page.locator('input[type="password"]')
+    if pwd_input.is_visible():
+        print(f"[Check {check_num}] Signing into Skeepers...")
+        email_input = pwd_input.locator("xpath=preceding::input[1]")
+        email_input.fill(SKEEPERS_EMAIL)
+        pwd_input.fill(SKEEPERS_PASSWORD)
+        dismiss_cookies(page)
+        page.locator("button").filter(has_text="Anmelden").last.click()
+        try:
+            pwd_input.wait_for(state="detached", timeout=20000)
+        except Exception:
+            page.wait_for_timeout(6000)
+        if "/campaigns" not in page.url:
+            page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+
+    card_links = page.locator('a[href^="/campaigns/"]:not([href="/campaigns/search"])')
+    try:
+        card_links.first.wait_for(timeout=15000)
+    except Exception:
+        print(f"[Check {check_num}] Skeepers: 0 cards loaded.")
+        return seen
+
+    count = card_links.count()
+    available = {}
+
+    for i in range(count):
+        link = card_links.nth(i)
+        href = link.get_attribute("href")
+        if not href:
+            continue
+        lines = [line.strip() for line in link.inner_text().splitlines() if line.strip()]
+        if any("ausverkauft" in line.lower() or "sold out" in line.lower() for line in lines):
+            continue
+        title = " — ".join(lines) if lines else href
+        available[href] = title
+
+    new_hrefs = set(available.keys()) - seen
+    if new_hrefs:
+        for href in sorted(new_hrefs):
+            title = available[href]
+            full_url = f"https://creator.im.skeepers.io{href}"
+            print(f"[Check {check_num}] NEW Skeepers: {title} ({href})")
+            notify("New Skeepers Campaign!", title, full_url)
+        seen |= set(available.keys())
+        save_seen(SKEEPERS_STATE_FILE, seen)
+    else:
+        print(f"[Check {check_num}] Skeepers: no new ({len(available)} open / {count} total).")
+
+    return seen
 
 
 def run_watcher():
-    seen = load_seen()
+    loreal_seen = load_seen(LOREAL_STATE_FILE)
+    skeepers_seen = load_seen(SKEEPERS_STATE_FILE)
     start_time = time.time()
     check_num = 0
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+        loreal_page = browser.new_page()
+        skeepers_page = browser.new_page()
 
         while time.time() - start_time < MAX_RUNTIME_SECONDS:
             check_num += 1
             try:
-                page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
-                page.wait_for_timeout(2500)
-                login_if_needed(page)
-
-                page.wait_for_selector(CARD_SELECTOR, timeout=20000)
-                page.mouse.wheel(0, 2500)
-                page.wait_for_timeout(1500)
-
-                titles = page.locator(CARD_SELECTOR).all_inner_texts()
-                current = {t.strip() for t in titles if t.strip()}
-
-                if not current:
-                    print(f"[Check {check_num}] 0 campaigns found.")
-                else:
-                    new_campaigns = current - seen
-                    if new_campaigns:
-                        for name in sorted(new_campaigns):
-                            print(f"[Check {check_num}] NEW CAMPAIGN: {name}")
-                            notify(name)
-                        seen |= current
-                        save_seen(seen)
-                    else:
-                        print(f"[Check {check_num}] No new campaigns ({len(current)} active).")
+                loreal_seen = check_loreal(loreal_page, loreal_seen, check_num)
             except Exception as e:
-                print(f"[Check {check_num}] Error: {e}")
+                print(f"[Check {check_num}] L'Oréalistar error: {e}")
+
+            try:
+                skeepers_seen = check_skeepers(skeepers_page, skeepers_seen, check_num)
+            except Exception as e:
+                print(f"[Check {check_num}] Skeepers error: {e}")
 
             remaining = MAX_RUNTIME_SECONDS - (time.time() - start_time)
             if remaining <= 20:
                 break
-            time.sleep(random.uniform(15, 20))
+            time.sleep(random.uniform(14, 18))
 
         browser.close()
 
