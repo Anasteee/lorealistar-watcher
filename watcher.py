@@ -37,6 +37,15 @@ def save_seen(seen: set):
         json.dump(sorted(seen), f, ensure_ascii=False, indent=2)
 
 
+def dismiss_cookies(page):
+    accept_btn = page.locator("#onetrust-accept-btn-handler")
+    if accept_btn.is_visible():
+        accept_btn.click()
+        page.wait_for_timeout(1000)
+    elif page.locator("#onetrust-consent-sdk").is_visible():
+        page.evaluate("document.getElementById('onetrust-consent-sdk')?.remove()")
+
+
 def check_campaigns():
     seen = load_seen()
     with sync_playwright() as p:
@@ -45,12 +54,15 @@ def check_campaigns():
         page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
 
+        dismiss_cookies(page)
+
         pwd_input = page.locator('input[type="password"]')
         if pwd_input.is_visible():
             print("Signing in...")
             email_input = pwd_input.locator("xpath=preceding::input[1]")
             email_input.fill(EMAIL)
             pwd_input.fill(PASSWORD)
+            dismiss_cookies(page)
             page.locator("button").filter(has_text="LOGIN").last.click()
             page.wait_for_timeout(6000)
             page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
