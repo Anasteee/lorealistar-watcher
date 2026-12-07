@@ -179,7 +179,7 @@ def run_watcher():
     check_num = 0
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(channel="chrome", headless=True)
         loreal_page = browser.new_page()
         skeepers_page = browser.new_page()
 
