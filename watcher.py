@@ -1,1 +1,82 @@
+import json
+import os
+import requests
+from playwright.sync_api import sync_playwright
 
+CAMPAIGNS_URL = "https://de.lorealistar.com/b2b-brand-campaign/B2B_Brand_Campaign__c/Default"
+CARD_SELECTOR = ".card-heading"
+STATE_FILE = "seen_campaigns.json"
+
+EMAIL = os.environ["LOREAL_EMAIL"]
+PASSWORD = os.environ["LOREAL_PASSWORD"]
+NTFY_TOPIC = os.environ["NTFY_TOPIC"]
+
+
+def notify(message: str):
+    requests.post(
+        f"https://ntfy.sh/{NTFY_TOPIC}",
+        data=message.encode("utf-8"),
+        headers={
+            "Title": "New Lorealistar Campaign!",
+            "Priority": "high",
+            "Click": CAMPAIGNS_URL,
+        },
+        timeout=10,
+    )
+
+
+def load_seen() -> set:
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            return set(json.load(f))
+    return set()
+
+
+def save_seen(seen: set):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(sorted(seen), f, ensure_ascii=False, indent=2)
+
+
+def check_campaigns():
+    seen = load_seen()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(3000)
+
+        pwd_input = page.locator('input[type="password"]')
+        if pwd_input.is_visible():
+            print("Signing in...")
+            email_input = pwd_input.locator("xpath=preceding::input[1]")
+            email_input.fill(EMAIL)
+            pwd_input.fill(PASSWORD)
+            page.locator("button").filter(has_text="LOGIN").last.click()
+            page.wait_for_timeout(6000)
+            page.goto(CAMPAIGNS_URL, wait_until="domcontentloaded")
+
+        try:
+            page.wait_for_selector(CARD_SELECTOR, timeout=25000)
+        except Exception:
+            pass
+
+        titles = page.locator(CARD_SELECTOR).all_inner_texts()
+        current = {t.strip() for t in titles if t.strip()}
+        browser.close()
+
+    if not current:
+        print("0 campaigns found.")
+        return
+
+    new_campaigns = current - seen
+    if new_campaigns:
+        for name in new_campaigns:
+            print(f"New campaign: {name}")
+            notify(name)
+        save_seen(seen | current)
+    else:
+        print(f"No new campaigns ({len(current)} active).")
+
+
+if __name__ == "__main__":
+    check_campaigns()
