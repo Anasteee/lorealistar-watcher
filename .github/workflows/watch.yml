@@ -1,9 +1,11 @@
-name: Lorealistar Watcher
+name: Lorealistar & Skeepers Watcher
 
 on:
-  schedule:
-    - cron: "*/5 7-21 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: campaign-watcher
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -26,12 +28,14 @@ jobs:
         env:
           LOREAL_EMAIL: ${{ secrets.LOREAL_EMAIL }}
           LOREAL_PASSWORD: ${{ secrets.LOREAL_PASSWORD }}
+          SKEEPERS_EMAIL: ${{ secrets.SKEEPERS_EMAIL }}
+          SKEEPERS_PASSWORD: ${{ secrets.SKEEPERS_PASSWORD }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python watcher.py
 
-      - name: Save updated seen_campaigns.json
+      - name: Save updated seen lists
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add seen_campaigns.json
+          git add seen_campaigns.json seen_skeepers.json
           git diff --staged --quiet || (git commit -m "Update seen campaigns" && git push)
