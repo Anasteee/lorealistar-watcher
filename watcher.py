@@ -68,7 +68,7 @@ def check_loreal(page, seen: set, check_num: int) -> set:
     page.wait_for_timeout(2000)
     dismiss_cookies(page)
 
-    pwd_input = page.locator('input[type="password"]')
+    pwd_input = page.locator('input[type="password"]').first
     if pwd_input.is_visible():
         print(f"[Check {check_num}] Signing into L'Oréalistar...")
         email_input = pwd_input.locator("xpath=preceding::input[1]")
@@ -77,7 +77,7 @@ def check_loreal(page, seen: set, check_num: int) -> set:
         dismiss_cookies(page)
         page.locator("button").filter(has_text="LOGIN").last.click()
         try:
-            pwd_input.wait_for(state="detached", timeout=20000)
+            pwd_input.wait_for(state="hidden", timeout=20000)
         except Exception:
             page.wait_for_timeout(6000)
         page.goto(LOREAL_URL, wait_until="domcontentloaded")
@@ -108,19 +108,23 @@ def check_loreal(page, seen: set, check_num: int) -> set:
 
 def check_skeepers(page, seen: set, check_num: int) -> set:
     page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
-    page.wait_for_timeout(2000)
+    try:
+        page.locator('input[type="password"], a[href^="/campaigns/"]:not([href="/campaigns/search"])').first.wait_for(timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(1000)
     dismiss_cookies(page)
 
-    pwd_input = page.locator('input[type="password"]')
+    pwd_input = page.locator('input[type="password"]').first
     if pwd_input.is_visible():
         print(f"[Check {check_num}] Signing into Skeepers...")
         email_input = pwd_input.locator("xpath=preceding::input[1]")
         email_input.fill(SKEEPERS_EMAIL)
         pwd_input.fill(SKEEPERS_PASSWORD)
         dismiss_cookies(page)
-        page.locator("button").filter(has_text="Anmelden").last.click()
+        page.locator("button:visible").filter(has_text="Anmelden").first.click()
         try:
-            pwd_input.wait_for(state="detached", timeout=20000)
+            pwd_input.wait_for(state="hidden", timeout=20000)
         except Exception:
             page.wait_for_timeout(6000)
         if "/campaigns" not in page.url:
