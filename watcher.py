@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 CAMPAIGNS_URL = "https://de.lorealistar.com/b2b-brand-campaign/B2B_Brand_Campaign__c/Default"
 CARD_SELECTOR = ".card-heading"
 STATE_FILE = "seen_campaigns.json"
-MAX_RUNTIME_SECONDS = 230  # Runs for ~3m50s so it finishes before the next 5-min trigger
+MAX_RUNTIME_SECONDS = 200  # Runs for ~4m so it finishes before the next 5-min trigger
 
 EMAIL = os.environ["LOREAL_EMAIL"]
 PASSWORD = os.environ["LOREAL_PASSWORD"]
