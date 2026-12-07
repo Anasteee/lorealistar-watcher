@@ -36,4 +36,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add seen_campaigns.json seen_skeepers.json
-          git diff --staged --quiet || (git commit -m "Update seen campaigns" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update seen campaigns"
+            git pull --rebase -X theirs origin main
+            git push
+          fi
