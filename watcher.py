@@ -51,6 +51,7 @@ def dismiss_cookies(page):
         "#onetrust-accept-btn-handler",
         "#didomi-notice-agree-button",
         'button:has-text("Alle akzeptieren")',
+        'button:has-text("Accept all")',
         'button:has-text("Akzeptieren")',
     ]:
         btn = page.locator(selector).first
@@ -68,14 +69,14 @@ def check_loreal(page, seen: set, check_num: int) -> set:
     page.wait_for_timeout(2000)
     dismiss_cookies(page)
 
-    pwd_input = page.locator('input[type="password"]').first
+    pwd_input = page.locator('input[type="password"]:visible').first
     if pwd_input.is_visible():
         print(f"[Check {check_num}] Signing into L'Oréalistar...")
         email_input = pwd_input.locator("xpath=preceding::input[1]")
         email_input.fill(LOREAL_EMAIL)
         pwd_input.fill(LOREAL_PASSWORD)
         dismiss_cookies(page)
-        page.locator("button").filter(has_text="LOGIN").last.click()
+        page.locator("button:visible").filter(has_text="LOGIN").last.click()
         try:
             pwd_input.wait_for(state="hidden", timeout=20000)
         except Exception:
@@ -109,20 +110,25 @@ def check_loreal(page, seen: set, check_num: int) -> set:
 def check_skeepers(page, seen: set, check_num: int) -> set:
     page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
     try:
-        page.locator('input[type="password"], a[href^="/campaigns/"]:not([href="/campaigns/search"])').first.wait_for(timeout=15000)
+        page.locator(
+            'input[type="password"]:visible, a[href^="/campaigns/"]:not([href="/campaigns/search"]):visible'
+        ).first.wait_for(timeout=15000)
     except Exception:
         pass
-    page.wait_for_timeout(1000)
     dismiss_cookies(page)
 
-    pwd_input = page.locator('input[type="password"]').first
+    pwd_input = page.locator('input[type="password"]:visible').first
     if pwd_input.is_visible():
         print(f"[Check {check_num}] Signing into Skeepers...")
         email_input = pwd_input.locator("xpath=preceding::input[1]")
         email_input.fill(SKEEPERS_EMAIL)
         pwd_input.fill(SKEEPERS_PASSWORD)
         dismiss_cookies(page)
-        page.locator("button:visible").filter(has_text="Anmelden").first.click()
+        submit_btn = page.locator('button[type="submit"]:visible').first
+        if submit_btn.is_visible():
+            submit_btn.click()
+        else:
+            page.locator("button:visible").filter(has_text="Anmelden").first.click()
         try:
             pwd_input.wait_for(state="hidden", timeout=20000)
         except Exception:
@@ -134,7 +140,7 @@ def check_skeepers(page, seen: set, check_num: int) -> set:
     try:
         card_links.first.wait_for(timeout=15000)
     except Exception:
-        print(f"[Check {check_num}] Skeepers: 0 cards loaded.")
+        print(f"[Check {check_num}] Skeepers: 0 cards loaded (URL: {page.url}).")
         return seen
 
     count = card_links.count()
