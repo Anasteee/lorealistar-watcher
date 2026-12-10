@@ -178,7 +178,7 @@ def check_skeepers(page, seen: dict, check_num: int) -> dict:
         return seen
 
     count = card_links.count()
-    available = {}
+    campaigns = {}
     sold_out_count = 0
 
     for i in range(count):
@@ -189,29 +189,29 @@ def check_skeepers(page, seen: dict, check_num: int) -> dict:
         lines = [line.strip() for line in link.inner_text().splitlines() if line.strip()]
         if any("ausverkauft" in line.lower() or "sold out" in line.lower() for line in lines):
             sold_out_count += 1
-            continue
         title = " — ".join(lines) if lines else href
-        available[href] = title
+        campaigns[href] = title
 
-    new_hrefs = set(available.keys()) - set(seen.keys())
-    updated_titles = any(seen.get(href) != title for href, title in available.items())
+    new_hrefs = set(campaigns.keys()) - set(seen.keys())
+    updated_titles = any(seen.get(href) != title for href, title in campaigns.items())
 
     if new_hrefs:
         for href in sorted(new_hrefs):
-            title = available[href]
+            title = campaigns[href]
             full_url = f"https://creator.im.skeepers.io{href}"
             print(f"[Check {check_num}] NEW Skeepers: {title} ({href})")
             notify("New Skeepers Campaign!", title, full_url)
 
+    open_count = len(campaigns) - sold_out_count
     if check_num == 1:
-        print(f"[Check {check_num}] Skeepers: {len(available)} open / {count} total ({sold_out_count} sold out):")
-        for href, title in sorted(available.items(), key=lambda x: x[1]):
+        print(f"[Check {check_num}] Skeepers: {len(campaigns)} total ({open_count} open, {sold_out_count} sold out):")
+        for href, title in sorted(campaigns.items(), key=lambda x: x[1]):
             print(f"  - {title} ({href})")
     elif not new_hrefs:
-        print(f"[Check {check_num}] Skeepers: no new ({len(available)} open / {count} total).")
+        print(f"[Check {check_num}] Skeepers: no new ({len(campaigns)} total, {open_count} open).")
 
     if new_hrefs or updated_titles:
-        seen.update(available)
+        seen.update(campaigns)
         save_skeepers_seen(SKEEPERS_STATE_FILE, seen)
 
     return seen
@@ -241,7 +241,7 @@ def run_watcher():
                 print(f"[Check {check_num}] Skeepers error: {e}")
 
             remaining = MAX_RUNTIME_SECONDS - (time.time() - start_time)
-            if remaining <= 20:
+            if remaining <= 12:
                 break
             time.sleep(random.uniform(6, 9))
 
