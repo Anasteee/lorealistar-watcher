@@ -12,7 +12,7 @@ LOREAL_STATE_FILE = "seen_campaigns.json"
 SKEEPERS_URL = "https://creator.im.skeepers.io/campaigns/search"
 SKEEPERS_STATE_FILE = "seen_skeepers.json"
 
-MAX_RUNTIME_SECONDS = 200
+MAX_RUNTIME_SECONDS = 275
 
 LOREAL_EMAIL = os.environ["LOREAL_EMAIL"]
 LOREAL_PASSWORD = os.environ["LOREAL_PASSWORD"]
@@ -243,7 +243,7 @@ def run_watcher():
             remaining = MAX_RUNTIME_SECONDS - (time.time() - start_time)
             if remaining <= 20:
                 break
-            time.sleep(random.uniform(14, 18))
+            time.sleep(random.uniform(6, 9))
 
         browser.close()
 
