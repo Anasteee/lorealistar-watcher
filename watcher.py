@@ -108,11 +108,19 @@ def check_loreal(page, seen: set, check_num: int) -> set:
 
 
 def check_skeepers(page, seen: set, check_num: int) -> set:
+    card_selector = 'a[href^="/campaigns/"]:not([href^="/campaigns/search"])'
     page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+    page.wait_for_timeout(1500)
+
+    # Skeepers sometimes bounces to /onboarding before profile state finishes hydrating
+    for _ in range(2):
+        if "/onboarding" in page.url:
+            page.wait_for_timeout(1500)
+            page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+            page.wait_for_timeout(1500)
+
     try:
-        page.locator(
-            'input[type="password"]:visible, a[href^="/campaigns/"]:not([href="/campaigns/search"]):visible'
-        ).first.wait_for(timeout=15000)
+        page.locator(f'input[type="password"]:visible, {card_selector}:visible').first.wait_for(timeout=12000)
     except Exception:
         pass
     dismiss_cookies(page)
@@ -135,10 +143,15 @@ def check_skeepers(page, seen: set, check_num: int) -> set:
             page.wait_for_timeout(6000)
         if "/campaigns" not in page.url:
             page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+            page.wait_for_timeout(1500)
 
-    card_links = page.locator('a[href^="/campaigns/"]:not([href="/campaigns/search"])')
+    if "/onboarding" in page.url:
+        page.wait_for_timeout(1500)
+        page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
+
+    card_links = page.locator(card_selector)
     try:
-        card_links.first.wait_for(timeout=15000)
+        card_links.first.wait_for(timeout=12000)
     except Exception:
         print(f"[Check {check_num}] Skeepers: 0 cards loaded (URL: {page.url}).")
         return seen
