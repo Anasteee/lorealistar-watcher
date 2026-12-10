@@ -46,6 +46,26 @@ def save_seen(filepath: str, seen: set):
         json.dump(sorted(seen), f, ensure_ascii=False, indent=2)
 
 
+def load_skeepers_seen(filepath: str) -> dict:
+    if os.path.exists(filepath):
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+        if isinstance(data, list):
+            return {
+                href: "(previously seen)"
+                for href in data
+                if not href.startswith("/campaigns/search")
+            }
+    return {}
+
+
+def save_skeepers_seen(filepath: str, seen: dict):
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(seen.items())), f, ensure_ascii=False, indent=2)
+
+
 def dismiss_cookies(page):
     for selector in [
         "#onetrust-accept-btn-handler",
@@ -107,12 +127,11 @@ def check_loreal(page, seen: set, check_num: int) -> set:
     return seen
 
 
-def check_skeepers(page, seen: set, check_num: int) -> set:
+def check_skeepers(page, seen: dict, check_num: int) -> dict:
     card_selector = 'a[href^="/campaigns/"]:not([href^="/campaigns/search"])'
     page.goto(SKEEPERS_URL, wait_until="domcontentloaded")
     page.wait_for_timeout(1500)
 
-    # Skeepers sometimes bounces to /onboarding before profile state finishes hydrating
     for _ in range(2):
         if "/onboarding" in page.url:
             page.wait_for_timeout(1500)
@@ -152,12 +171,15 @@ def check_skeepers(page, seen: set, check_num: int) -> set:
     card_links = page.locator(card_selector)
     try:
         card_links.first.wait_for(timeout=12000)
+        page.mouse.wheel(0, 2000)
+        page.wait_for_timeout(1000)
     except Exception:
         print(f"[Check {check_num}] Skeepers: 0 cards loaded (URL: {page.url}).")
         return seen
 
     count = card_links.count()
     available = {}
+    sold_out_count = 0
 
     for i in range(count):
         link = card_links.nth(i)
@@ -166,28 +188,38 @@ def check_skeepers(page, seen: set, check_num: int) -> set:
             continue
         lines = [line.strip() for line in link.inner_text().splitlines() if line.strip()]
         if any("ausverkauft" in line.lower() or "sold out" in line.lower() for line in lines):
+            sold_out_count += 1
             continue
         title = " — ".join(lines) if lines else href
         available[href] = title
 
-    new_hrefs = set(available.keys()) - seen
+    new_hrefs = set(available.keys()) - set(seen.keys())
+    updated_titles = any(seen.get(href) != title for href, title in available.items())
+
     if new_hrefs:
         for href in sorted(new_hrefs):
             title = available[href]
             full_url = f"https://creator.im.skeepers.io{href}"
             print(f"[Check {check_num}] NEW Skeepers: {title} ({href})")
             notify("New Skeepers Campaign!", title, full_url)
-        seen |= set(available.keys())
-        save_seen(SKEEPERS_STATE_FILE, seen)
-    else:
+
+    if check_num == 1:
+        print(f"[Check {check_num}] Skeepers: {len(available)} open / {count} total ({sold_out_count} sold out):")
+        for href, title in sorted(available.items(), key=lambda x: x[1]):
+            print(f"  - {title} ({href})")
+    elif not new_hrefs:
         print(f"[Check {check_num}] Skeepers: no new ({len(available)} open / {count} total).")
+
+    if new_hrefs or updated_titles:
+        seen.update(available)
+        save_skeepers_seen(SKEEPERS_STATE_FILE, seen)
 
     return seen
 
 
 def run_watcher():
     loreal_seen = load_seen(LOREAL_STATE_FILE)
-    skeepers_seen = load_seen(SKEEPERS_STATE_FILE)
+    skeepers_seen = load_skeepers_seen(SKEEPERS_STATE_FILE)
     start_time = time.time()
     check_num = 0
 
